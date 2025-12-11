@@ -1,131 +1,99 @@
-/**
- * Sample React Native App
- * https://github.com/facebook/react-native
- *
- * @format
- */
-
-import React from 'react';
-import type {PropsWithChildren} from 'react';
+import React, { useEffect, useState } from 'react';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { Linking, LogBox, StatusBar } from 'react-native';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { AlertNotificationRoot } from 'react-native-alert-notification';
+import { PersistGate } from 'redux-persist/integration/react';
+import { Provider } from 'react-redux';
+import { persistor, store } from './src/Redux/Store.js';
+import Routes from './src/Navigation/Routes.jsx';
+import { PaperProvider } from 'react-native-paper';
+import { NavigationContainer } from '@react-navigation/native';
+import NavigationString from './src/Constant/NavigationString';
+import { navigationRef } from './src/Utils/NavigationService';
 import {
-  ScrollView,
-  StatusBar,
-  StyleSheet,
-  Text,
-  useColorScheme,
-  View,
-} from 'react-native';
+  checkPendingNotification,
+  registerTokenRefreshListener,
+  requestUserPermission,
+  setupNotificationListeners,
+} from './src/Utils/NotificationHandler';
+import messaging from '@react-native-firebase/messaging';
+import { updateProfile } from './src/Services/Main/apis';
+LogBox.ignoreAllLogs(true);
 
-import {
-  Colors,
-  DebugInstructions,
-  Header,
-  LearnMoreLinks,
-  ReloadInstructions,
-} from 'react-native/Libraries/NewAppScreen';
+const queryClient = new QueryClient();
 
-type SectionProps = PropsWithChildren<{
-  title: string;
-}>;
+const App = () => {
+  const [isNavigationReady, setIsNavigationReady] = useState(false);
+  const [isPersistReady, setIsPersistReady] = useState(false);
 
-function Section({children, title}: SectionProps): React.JSX.Element {
-  const isDarkMode = useColorScheme() === 'dark';
-  return (
-    <View style={styles.sectionContainer}>
-      <Text
-        style={[
-          styles.sectionTitle,
-          {
-            color: isDarkMode ? Colors.white : Colors.black,
+  const linking = {
+    prefixes: ['superXBoss://'],
+    config: {
+      screens: {
+        [NavigationString.Home]: {
+          screens: {
+            Home: 'home',
+            Categories: 'categories',
+            Profile: 'profile',
+            OrderHistoryDetail: 'orderhistorydetail',
           },
-        ]}>
-        {title}
-      </Text>
-      <Text
-        style={[
-          styles.sectionDescription,
-          {
-            color: isDarkMode ? Colors.light : Colors.dark,
-          },
-        ]}>
-        {children}
-      </Text>
-    </View>
-  );
-}
-
-function App(): React.JSX.Element {
-  const isDarkMode = useColorScheme() === 'dark';
-
-  const backgroundStyle = {
-    backgroundColor: isDarkMode ? Colors.darker : Colors.lighter,
+        },
+      },
+    },
   };
 
-  /*
-   * To keep the template simple and small we're adding padding to prevent view
-   * from rendering under the System UI.
-   * For bigger apps the recommendation is to use `react-native-safe-area-context`:
-   * https://github.com/AppAndFlow/react-native-safe-area-context
-   *
-   * You can read more about it here:
-   * https://github.com/react-native-community/discussions-and-proposals/discussions/827
-   */
-  const safePadding = '5%';
+  // Set up FCM + Notifee listeners
+  useEffect(() => {
+    requestUserPermission();
+    setupNotificationListeners();
+    registerTokenRefreshListener()
+  }, []);
+
+  // ✅ Trigger notification if both persist and navigation are ready
+  useEffect(() => {
+    if (isNavigationReady && isPersistReady) {
+      console.log('🚀 App is fully ready. Checking queued notifications...');
+      checkPendingNotification();
+    }
+  }, [isNavigationReady, isPersistReady]);
+
+  const fcmTokenUpdate = async () => {
+    const fcm_token = await messaging().getToken();
+    const formData = new FormData()
+    formData.append("fcm_token", fcm_token)
+    updateProfile(formData)
+  }
+  useEffect(() => {
+    fcmTokenUpdate()
+  }, [])
 
   return (
-    <View style={backgroundStyle}>
-      <StatusBar
-        barStyle={isDarkMode ? 'light-content' : 'dark-content'}
-        backgroundColor={backgroundStyle.backgroundColor}
-      />
-      <ScrollView
-        style={backgroundStyle}>
-        <View style={{paddingRight: safePadding}}>
-          <Header/>
-        </View>
-        <View
-          style={{
-            backgroundColor: isDarkMode ? Colors.black : Colors.white,
-            paddingHorizontal: safePadding,
-            paddingBottom: safePadding,
-          }}>
-          <Section title="Step One">
-            Edit <Text style={styles.highlight}>App.tsx</Text> to change this
-            screen and then come back to see your edits.
-          </Section>
-          <Section title="See Your Changes">
-            <ReloadInstructions />
-          </Section>
-          <Section title="Debug">
-            <DebugInstructions />
-          </Section>
-          <Section title="Learn More">
-            Read the docs to discover what to do next:
-          </Section>
-          <LearnMoreLinks />
-        </View>
-      </ScrollView>
-    </View>
+    <NavigationContainer
+      linking={linking}
+      ref={navigationRef}
+      onReady={() => setIsNavigationReady(true)}
+    >
+      <QueryClientProvider client={queryClient}>
+        <GestureHandlerRootView style={{ flex: 1 }}>
+          <AlertNotificationRoot>
+            <PaperProvider>
+              <Provider store={store}>
+                <PersistGate
+                  loading={null}
+                  persistor={persistor}
+                  onBeforeLift={() => setIsPersistReady(true)}
+                >
+                  <StatusBar translucent backgroundColor="transparent" barStyle="dark-content" />
+                  <Routes />
+                </PersistGate>
+              </Provider>
+            </PaperProvider>
+          </AlertNotificationRoot>
+        </GestureHandlerRootView>
+      </QueryClientProvider>
+    </NavigationContainer>
   );
-}
-
-const styles = StyleSheet.create({
-  sectionContainer: {
-    marginTop: 32,
-    paddingHorizontal: 24,
-  },
-  sectionTitle: {
-    fontSize: 24,
-    fontWeight: '600',
-  },
-  sectionDescription: {
-    marginTop: 8,
-    fontSize: 18,
-    fontWeight: '400',
-  },
-  highlight: {
-    fontWeight: '700',
-  },
-});
+};
 
 export default App;
